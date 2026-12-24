@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <vector>
+#include <string>
 #include <cstdint>
 #include "engine/cardboard_vr_engine.h"
 
@@ -196,6 +197,15 @@ Java_com_vros_app_VrNativeBridge_nativeSetHandLandmarks(
     }
   }
   engine->SetHandLandmarks(points.data(), count);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_vros_app_VrNativeBridge_nativePollWebEvent(JNIEnv* env, jobject, jlong handle) {
+  auto* engine = FromHandle(handle);
+  if (!engine) return nullptr;
+  std::string ev;
+  if (!engine->PollWebEvent(&ev)) return nullptr;
+  return env->NewStringUTF(ev.c_str());
 }
 
 JNIEXPORT void JNICALL

@@ -1,0 +1,4 @@
+/workspaces/VR-OS-Cardboard/android-vr-os/app/src/main/cpp/core/vr_math.h
+/workspaces/VR-OS-Cardboard/android-vr-os/app/src/main/cpp/core/vr_scene.h
+/workspaces/VR-OS-Cardboard/android-vr-os/app/src/main/cpp/scene/vr_home_room_scene.h
+/workspaces/VR-OS-Cardboard/android-vr-os/app/src/main/cpp/engine/cardboard_vr_engine.h

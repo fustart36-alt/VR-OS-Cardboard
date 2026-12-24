@@ -1,0 +1,19 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.vros.app-mergeDebugResources-39:/values-h720dp-v13/values-h720dp-v13.xml",
+            "map": [
+                {
+                    "source": "/home/codespace/.gradle/caches/9.8.2/transforms/0ff4c6ee977f88e5b740206b5e01f3cd/transformed/appcompat-1.7.0/res/values-h720dp-v13/values-h720dp-v13.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "66",
+                        "endOffsets": "117"
+                    }
+                }
+            ]
+        }
+    ]
+}

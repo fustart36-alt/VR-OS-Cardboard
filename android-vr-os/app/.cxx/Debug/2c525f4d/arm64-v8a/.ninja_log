@@ -1,0 +1,11 @@
+# ninja log v5
+78	8936	1797956484147650916	CMakeFiles/vros_native.dir/engine/cardboard_vr_engine.cc.o	81f0d3ed70bb132f
+11722	15282	1797956490572651016	/workspaces/VR-OS-Cardboard/android-vr-os/app/build/intermediates/cxx/Debug/2c525f4d/obj/arm64-v8a/libvros_native.so	7576871ab1ba1acf
+78	11722	1797956486996650961	CMakeFiles/vros_native.dir/scene/vr_home_room_scene.cc.o	8930cf7f175e1c7c
+79	8933	1797956484131650916	CMakeFiles/vros_native.dir/jni/vros_jni.cc.o	a3cb32fe308a1310
+1392	22162	1797975001237191974	CMakeFiles/vros_native.dir/scene/vr_home_room_scene.cc.o	8930cf7f175e1c7c
+22163	27250	1797975006444191920	/workspaces/VR-OS-Cardboard/android-vr-os/app/build/intermediates/cxx/Debug/2c525f4d/obj/arm64-v8a/libvros_native.so	7576871ab1ba1acf
+31	9172	1797975427826187562	CMakeFiles/vros_native.dir/scene/vr_home_room_scene.cc.o	8930cf7f175e1c7c
+9172	9220	1797975427913187562	/workspaces/VR-OS-Cardboard/android-vr-os/app/build/intermediates/cxx/Debug/2c525f4d/obj/arm64-v8a/libvros_native.so	7576871ab1ba1acf
+80	9039	1797986677820587535	CMakeFiles/vros_native.dir/scene/vr_home_room_scene.cc.o	8930cf7f175e1c7c
+9039	11783	1797986680611587665	/workspaces/VR-OS-Cardboard/android-vr-os/app/build/intermediates/cxx/Debug/2c525f4d/obj/arm64-v8a/libvros_native.so	7576871ab1ba1acf

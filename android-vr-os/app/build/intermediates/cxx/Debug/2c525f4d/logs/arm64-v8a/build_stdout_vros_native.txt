@@ -1,0 +1,3 @@
+ninja: Entering directory `/workspaces/VR-OS-Cardboard/android-vr-os/app/.cxx/Debug/2c525f4d/arm64-v8a'
+[1/2] Building CXX object CMakeFiles/vros_native.dir/scene/vr_home_room_scene.cc.o
+[2/2] Linking CXX shared library /workspaces/VR-OS-Cardboard/android-vr-os/app/build/intermediates/cxx/Debug/2c525f4d/obj/arm64-v8a/libvros_native.so

@@ -17,6 +17,22 @@ constexpr float kZFar = 100.0f;
 // Predicción estándar recomendada por Google Cardboard SDK (50 ms) para reducir latencia visual.
 constexpr int64_t kPredictionTimeWithoutVsyncNanos = 50000000L;
 
+GLuint CompileSepShader(GLenum type, const char* src) {
+  GLuint s = glCreateShader(type);
+  glShaderSource(s, 1, &src, nullptr);
+  glCompileShader(s);
+  GLint ok = 0;
+  glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+  if (!ok) {
+    char log[256];
+    glGetShaderInfoLog(s, sizeof(log), nullptr, log);
+    LOGE("Shader de separacion: %s", log);
+    glDeleteShader(s);
+    return 0;
+  }
+  return s;
+}
+
 }  // namespace
 
 CardboardVrEngine::CardboardVrEngine(JavaVM* vm, jobject activity) {
@@ -39,6 +55,14 @@ CardboardVrEngine::~CardboardVrEngine() {
 }
 
 void CardboardVrEngine::OnSurfaceCreated() {
+  sep_texture_ = 0;
+  sep_texture_w_ = 0;
+  sep_texture_h_ = 0;
+  sep_program_ = 0;
+  sep_failed_ = false;
+  sep_fbo_ = 0;
+  sep_route_ = 0;
+  sep_tex_rgba_ = false;
   CardboardOpenGlEsDistortionRendererConfig config{};
   config.texture_type = kGlTexture2D;
   distortion_renderer_ = CardboardOpenGlEs2DistortionRenderer_create(&config);
@@ -233,6 +257,7 @@ int32_t CardboardVrEngine::OnDrawFrame() {
   // 1. Obtener orientación real de la cabeza desde Google Cardboard SDK
   Mat4 head_view = ComputeHeadViewMatrix();
   GazeRay gaze_ray = ExtractGazeRayFromHeadView(head_view);
+  if (home_scene_) home_scene_->SetHeadView(head_view);
 
   bool triggered = pending_trigger_.exchange(false);
   VrSystemAction action = VrSystemAction::kNone;
@@ -285,17 +310,157 @@ int32_t CardboardVrEngine::OnDrawFrame() {
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
   // 3. Aplicar distorsión óptica real de lentes Cardboard y presentar ambos ojos en pantalla
+  // Separación de los dos cuadros en pantalla: cada 1 mm de IPD separa ~15 px (0 = igual que antes)
+  const int sep_px = static_cast<int>(ipd_offset_mm_ * screen_width_ * 0.0113f);
+  bool fbo_route = (sep_px != 0 && sep_route_ != 2) && EnsureSepFbo();
   CardboardDistortionRenderer_renderEyeToDisplay(
-      distortion_renderer_,
-      /* target_display = */ 0,
-      /* x = */ 0,
-      /* y = */ 0,
-      screen_width_,
-      screen_height_,
-      &left_eye_tex_desc_,
-      &right_eye_tex_desc_);
+      distortion_renderer_, fbo_route ? sep_fbo_ : 0, 0, 0, screen_width_, screen_height_,
+      &left_eye_tex_desc_, &right_eye_tex_desc_);
+  if (sep_px != 0) {
+    if (fbo_route && sep_route_ == 0) {
+      static unsigned char px[64 * 64 * 4];
+      glBindFramebuffer(GL_FRAMEBUFFER, sep_fbo_);
+      glReadPixels(screen_width_ / 4 - 32, screen_height_ / 2 - 32, 64, 64, GL_RGBA, GL_UNSIGNED_BYTE, px);
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      bool any = false;
+      for (int k = 0; k < 64 * 64; ++k) any = any || px[k * 4] || px[k * 4 + 1] || px[k * 4 + 2];
+      if (any) {
+        sep_route_ = 1;
+      } else {
+        sep_route_ = 2;
+        fbo_route = false;
+        CardboardDistortionRenderer_renderEyeToDisplay(
+            distortion_renderer_, 0, 0, 0, screen_width_, screen_height_,
+            &left_eye_tex_desc_, &right_eye_tex_desc_);
+      }
+    }
+    DrawSeparatedEyes(sep_px, fbo_route);
+  }
 
   return static_cast<int32_t>(action);
+}
+
+bool CardboardVrEngine::EnsureSepFbo() {
+  if (screen_width_ <= 0 || screen_height_ <= 0) return false;
+  if (sep_fbo_ == 0) glGenFramebuffers(1, &sep_fbo_);
+  glActiveTexture(GL_TEXTURE0);
+  if (sep_texture_ == 0) glGenTextures(1, &sep_texture_);
+  glBindTexture(GL_TEXTURE_2D, sep_texture_);
+  if (sep_texture_w_ != screen_width_ || sep_texture_h_ != screen_height_ || !sep_tex_rgba_) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, screen_width_, screen_height_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    sep_texture_w_ = screen_width_;
+    sep_texture_h_ = screen_height_;
+    sep_tex_rgba_ = true;
+    glBindFramebuffer(GL_FRAMEBUFFER, sep_fbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sep_texture_, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      glBindTexture(GL_TEXTURE_2D, 0);
+      sep_route_ = 2;
+      return false;
+    }
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, sep_fbo_);
+  glDisable(GL_SCISSOR_TEST);
+  glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  return true;
+}
+
+void CardboardVrEngine::DrawSeparatedEyes(int sep_px, bool from_fbo) {
+  if (sep_failed_ || screen_width_ <= 0 || screen_height_ <= 0) return;
+  if (sep_program_ == 0) {
+    static const char* kVert =
+        "attribute vec2 a_pos;\n"
+        "attribute vec2 a_uv;\n"
+        "varying vec2 v_uv;\n"
+        "void main() {\n"
+        "  v_uv = a_uv;\n"
+        "  gl_Position = vec4(a_pos, 0.0, 1.0);\n"
+        "}\n";
+    static const char* kFrag =
+        "precision mediump float;\n"
+        "varying vec2 v_uv;\n"
+        "uniform sampler2D u_tex;\n"
+        "void main() {\n"
+        "  gl_FragColor = vec4(texture2D(u_tex, v_uv).rgb, 1.0);\n"
+        "}\n";
+    GLuint vs = CompileSepShader(GL_VERTEX_SHADER, kVert);
+    GLuint fs = CompileSepShader(GL_FRAGMENT_SHADER, kFrag);
+    if (vs == 0 || fs == 0) {
+      sep_failed_ = true;
+      return;
+    }
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+      LOGE("No se pudo enlazar el programa de separacion");
+      glDeleteProgram(prog);
+      sep_failed_ = true;
+      return;
+    }
+    sep_program_ = prog;
+    sep_pos_loc_ = glGetAttribLocation(prog, "a_pos");
+    sep_uv_loc_ = glGetAttribLocation(prog, "a_uv");
+    sep_tex_loc_ = glGetUniformLocation(prog, "u_tex");
+  }
+
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glActiveTexture(GL_TEXTURE0);
+  if (sep_texture_ == 0) glGenTextures(1, &sep_texture_);
+  glBindTexture(GL_TEXTURE_2D, sep_texture_);
+  if (!from_fbo) {
+    if (sep_texture_w_ != screen_width_ || sep_texture_h_ != screen_height_ || sep_tex_rgba_) {
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, screen_width_, screen_height_, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+      sep_texture_w_ = screen_width_;
+      sep_texture_h_ = screen_height_;
+      sep_tex_rgba_ = false;
+    }
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, screen_width_, screen_height_);
+  }
+  glViewport(0, 0, screen_width_, screen_height_);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_BLEND);
+  glDisable(GL_SCISSOR_TEST);
+  glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glUseProgram(sep_program_);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  glUniform1i(sep_tex_loc_, 0);
+  const float shift = 2.0f * static_cast<float>(sep_px) / static_cast<float>(screen_width_);
+  const float quads[2][16] = {
+      {-1.0f - shift, -1.0f, 0.0f, 0.0f, -shift, -1.0f, 0.5f, 0.0f,
+       -1.0f - shift, 1.0f, 0.0f, 1.0f, -shift, 1.0f, 0.5f, 1.0f},
+      {shift, -1.0f, 0.5f, 0.0f, 1.0f + shift, -1.0f, 1.0f, 0.0f,
+       shift, 1.0f, 0.5f, 1.0f, 1.0f + shift, 1.0f, 1.0f, 1.0f}};
+  glEnableVertexAttribArray(sep_pos_loc_);
+  glEnableVertexAttribArray(sep_uv_loc_);
+  for (int q = 0; q < 2; ++q) {
+    glVertexAttribPointer(sep_pos_loc_, 2, GL_FLOAT, GL_FALSE, 16, quads[q]);
+    glVertexAttribPointer(sep_uv_loc_, 2, GL_FLOAT, GL_FALSE, 16, quads[q] + 2);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
+  glDisableVertexAttribArray(sep_pos_loc_);
+  glDisableVertexAttribArray(sep_uv_loc_);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glUseProgram(0);
 }
 
 void CardboardVrEngine::OnPause() {

@@ -26,6 +26,7 @@ enum class VrMenuSection : int32_t {
   kGames = 1,
   kApps = 2,
   kVrSettings = 3,
+  kChessSetup = 4,
 };
 
 // Interfaz extensible base para futuras habitaciones, juegos y experiencias VR nativas.

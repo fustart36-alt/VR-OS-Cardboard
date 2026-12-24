@@ -36,6 +36,7 @@ class CardboardVrEngine {
   void RecenterHead();
   void LaunchCardboardQrScanner();
 
+  bool PollWebEvent(std::string* out) { return home_scene_ && home_scene_->PollWebEvent(out); }
   void SetHandLandmarks(const float* points, int count) {
     if (home_scene_) home_scene_->SetHandLandmarks(points, count);
   }
@@ -58,6 +59,20 @@ class CardboardVrEngine {
   void UpdateDeviceParamsIfNeeded();
   Mat4 ComputeHeadViewMatrix();
   int64_t GetBootTimeNanos() const;
+  void DrawSeparatedEyes(int sep_px, bool from_fbo);
+  bool EnsureSepFbo();
+  GLuint sep_fbo_ = 0;
+  int sep_route_ = 0;
+  bool sep_tex_rgba_ = false;
+
+  GLuint sep_texture_ = 0;
+  int sep_texture_w_ = 0;
+  int sep_texture_h_ = 0;
+  GLuint sep_program_ = 0;
+  GLint sep_pos_loc_ = -1;
+  GLint sep_uv_loc_ = -1;
+  GLint sep_tex_loc_ = -1;
+  bool sep_failed_ = false;
 
   CardboardHeadTracker* head_tracker_ = nullptr;
   CardboardLensDistortion* lens_distortion_ = nullptr;

@@ -43,6 +43,7 @@ object VrNativeBridge {
     external fun nativeGetActiveSection(handle: Long): Int
     external fun nativeHasSavedQrProfile(handle: Long): Boolean
     external fun nativeSetHandLandmarks(handle: Long, points: FloatArray)
+    external fun nativePollWebEvent(handle: Long): String?
     external fun nativeUploadTexture(
         handle: Long,
         slotId: Int,
