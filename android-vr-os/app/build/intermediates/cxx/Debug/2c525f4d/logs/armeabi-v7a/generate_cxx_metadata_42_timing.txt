@@ -25,3 +25,12 @@ generate_cxx_metadata completed in 103ms
 # C/C++ build system timings
 generate_cxx_metadata 43ms
 
+# C/C++ build system timings
+generate_cxx_metadata 15ms
+
+# C/C++ build system timings
+generate_cxx_metadata 12ms
+
+# C/C++ build system timings
+generate_cxx_metadata 38ms
+

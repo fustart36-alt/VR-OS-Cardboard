@@ -1,3 +1,5 @@
 ninja: Entering directory `/workspaces/VR-OS-Cardboard/android-vr-os/app/.cxx/Debug/2c525f4d/armeabi-v7a'
-[1/2] Building CXX object CMakeFiles/vros_native.dir/scene/vr_home_room_scene.cc.o
-[2/2] Linking CXX shared library /workspaces/VR-OS-Cardboard/android-vr-os/app/build/intermediates/cxx/Debug/2c525f4d/obj/armeabi-v7a/libvros_native.so
+[1/4] Building CXX object CMakeFiles/vros_native.dir/jni/vros_jni.cc.o
+[2/4] Building CXX object CMakeFiles/vros_native.dir/engine/cardboard_vr_engine.cc.o
+[3/4] Building CXX object CMakeFiles/vros_native.dir/scene/vr_home_room_scene.cc.o
+[4/4] Linking CXX shared library /workspaces/VR-OS-Cardboard/android-vr-os/app/build/intermediates/cxx/Debug/2c525f4d/obj/armeabi-v7a/libvros_native.so

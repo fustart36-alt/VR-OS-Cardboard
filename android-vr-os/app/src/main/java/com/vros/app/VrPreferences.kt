@@ -26,6 +26,14 @@ class VrPreferences(context: Context) {
             prefs.edit().putFloat(KEY_MENU_SCALE, value.coerceIn(0.75f, 1.35f)).apply()
         }
 
+    var furColor: Int
+        get() = prefs.getInt("fur_color", 0).coerceIn(0, 7)
+        set(value) { prefs.edit().putInt("fur_color", value.coerceIn(0, 7)).apply() }
+
+    var chestColor: Int
+        get() = prefs.getInt("chest_color", 0).coerceIn(0, 7)
+        set(value) { prefs.edit().putInt("chest_color", value.coerceIn(0, 7)).apply() }
+
     private companion object {
         const val PREFS_NAME = "vr_os_cardboard_prefs"
         const val KEY_IPD_OFFSET_MM = "ipd_offset_mm"

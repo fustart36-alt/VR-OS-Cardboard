@@ -1,6 +1,7 @@
 #include "scene/vr_home_room_scene.h"
 #include "scene/living_room.h"
 #include "scene/mono_model.h"
+#include "scene/lobby_model.h"
 
 #include <android/log.h>
 #include <algorithm>
@@ -1434,19 +1435,34 @@ void VrHomeRoomScene::BuildChessMesh() {
 // ================= Juego del mono =================
 void VrHomeRoomScene::StartMono() {
   if (mono_room_.empty()) {
-    monomodel::BuildTestRoom(mono_room_);
-    monomodel::BuildTestBoxes(mono_room_);
+    lobby::BuildLobby(mono_room_, mono_boxes_, &lobby::BuildLobbyExtras<ColorVertex>);
+    lob_glass_.clear();
+    lobby::BuildGlass(lob_glass_);
+    cus_screen_.clear();
+    lobby::CusQuad(cus_screen_);
+    cus_hover_ = -1; cus_sent_.clear();
+    lob_screen_.clear();
+    lobby::ScreenQuad(lob_screen_);
+    lob_page_ = 0; lob_hover_ = -1; lob_aim_key_ = -1; lob_msg_ = 0;
+    lob_code_.clear(); lob_sent_.clear();
+    for (float& pr : lob_press_) pr = 0.0f;
     monomodel::BuildMonkey(mono_monkey_);
     monomodel::BuildTorso(mono_torso_);
   }
+  mono_half_ = 80.0f;  // los limites ahora son las cajas del lobby
+  mono_ceil_ = 80.0f;
   for (auto& hs : mono_hand_) hs = MonoHandState();
   mono_body_init_ = false;
   PushWebEvent("hands:2");
+  PushWebEvent("touch:1");
+  touch_vis_.store(true);
+  touch_btn_prev_ = 0;
+  touch_recent_ = 0.0f;
   const GazeRay hr = ExtractGazeRayFromHeadView(head_view_);
   Vec3 f(hr.direction.x, 0.0f, hr.direction.z);
   f = (f.Length() < 0.2f) ? Vec3(0.0f, 0.0f, -1.0f) : f.Normalized();
   mono_yaw_ = std::atan2(-f.x, -f.z);
-  mono_off_ = Vec3(-hr.origin.x, monomodel::kFloorY + 0.9f - hr.origin.y, -hr.origin.z);
+  mono_off_ = Vec3(-hr.origin.x, monomodel::kFloorY + 0.9f - hr.origin.y, 2.8f - hr.origin.z);  // aparece en la sala central
   mono_vel_ = Vec3();
   mono_grab_v_ = Vec3();
   mono_pos_ = Vec3(f.x * 1.9f, -0.25f, f.z * 1.9f);
@@ -1464,6 +1480,7 @@ void VrHomeRoomScene::StartMono() {
 void VrHomeRoomScene::ExitMono() {
   mono_active_ = false;
   PushWebEvent("hands:1");
+  PushWebEvent("touch:0");
   active_section_ = VrMenuSection::kGames;
   UpdateWingButtonVisibility();
   menu_placed_ = false;
@@ -1546,6 +1563,7 @@ void VrHomeRoomScene::UpdateMonoBody(float dt) {
   }
 
   mono_dyn_.clear();
+  mono_tip_ok_[0] = mono_tip_ok_[1] = false;
   for (int slot = 0; slot < 2; ++slot) {
     MonoHandState& H = mono_hand_[slot];
     const float sd = (slot == 0) ? 1.0f : -1.0f;  // el mono mira a +Z: su izquierda es +X
@@ -1583,9 +1601,9 @@ void VrHomeRoomScene::UpdateMonoBody(float dt) {
       for (int c = 0; c < 5; ++c) curl[c] = 0.3f + (H.curl[c] - 0.3f) * ws;
     }
     wt = wt + mono_off_;
-    wt.x = std::clamp(wt.x, -(monomodel::kHalf - 0.15f), monomodel::kHalf - 0.15f);
-    wt.z = std::clamp(wt.z, -(monomodel::kHalf - 0.15f), monomodel::kHalf - 0.15f);
-    wt.y = std::clamp(wt.y, monomodel::kFloorY + 0.08f, monomodel::kCeilY - 0.08f);
+    wt.x = std::clamp(wt.x, -(mono_half_ - 0.15f), mono_half_ - 0.15f);
+    wt.z = std::clamp(wt.z, -(mono_half_ - 0.15f), mono_half_ - 0.15f);
+    wt.y = std::clamp(wt.y, monomodel::kFloorY + 0.08f, mono_ceil_ - 0.08f);
     wt = wt - mono_off_;
     xa = (xa - ya * Vec3::Dot(xa, ya)).Normalized();
     // Brazo: cinematica inversa de dos huesos (en unidades del modelo; la escala S se aplica con el marco)
@@ -1609,6 +1627,12 @@ void VrHomeRoomScene::UpdateMonoBody(float dt) {
     xf.y = {ya.x * hs, ya.y * hs, ya.z * hs};
     xf.z = {zz.x * hs, zz.y * hs, zz.z * hs};
     monomodel::BuildHand(mono_dyn_, xf, curl);
+    {  // punta del indice (espacio de la cabeza) para pulsar teclas y pantalla
+      const float tl = 0.105f + 0.108f * (1.0f - 0.55f * std::min(1.0f, std::max(0.0f, curl[1])));
+      mono_tip_[slot] = Vec3(xf.o.x + xf.x.x * 0.036f + xf.y.x * tl, xf.o.y + xf.x.y * 0.036f + xf.y.y * tl,
+                             xf.o.z + xf.x.z * 0.036f + xf.y.z * tl);
+      mono_tip_ok_[slot] = obs_of_slot[slot] >= 0 && H.w > 0.9f;
+    }
   }
   StepMonoPhysics(dt, head, obs_of_slot[0] >= 0, obs_of_slot[1] >= 0);
 }
@@ -1618,7 +1642,7 @@ void VrHomeRoomScene::StepMonoPhysics(float dt, const Vec3& head, bool t0, bool 
   dt = std::min(dt, 0.05f);
   if (dt < 1e-4f) return;
   const bool trk[2] = {t0, t1};
-  const float kG = 5.0f, kMaxV = 6.0f, kHalfRoom = monomodel::kHalf;
+  const float kG = 5.0f, kMaxV = 6.0f, kHalfRoom = mono_half_;
   Vec3 shift_sum, push_vel, drag_t;
   int ngrab = 0;
   bool floor_drag = false;
@@ -1653,13 +1677,13 @@ void VrHomeRoomScene::StepMonoPhysics(float dt, const Vec3& head, bool t0, bool 
     auto consider = [&](float d, const Vec3& nn) {
       if (d < dist) { dist = d; n = nn; }
     };
-    consider(monomodel::kCeilY - hw.y, Vec3(0.0f, -1.0f, 0.0f));
+    consider(mono_ceil_ - hw.y, Vec3(0.0f, -1.0f, 0.0f));
     consider(kHalfRoom - hw.x, Vec3(-1.0f, 0.0f, 0.0f));
     consider(hw.x + kHalfRoom, Vec3(1.0f, 0.0f, 0.0f));
     consider(kHalfRoom - hw.z, Vec3(0.0f, 0.0f, -1.0f));
     consider(hw.z + kHalfRoom, Vec3(0.0f, 0.0f, 1.0f));
-    for (int bi = 0; bi < monomodel::kBoxCount; ++bi) {
-      const monomodel::Box& b = monomodel::kBoxes[bi];
+    for (int bi = 0; bi < static_cast<int>(mono_boxes_.size()); ++bi) {
+      const monomodel::Box& b = mono_boxes_[bi];
       const float dx = hw.x - std::clamp(hw.x, b.x0, b.x1);
       const float dy = hw.y - std::clamp(hw.y, b.y0, b.y1);
       const float dz = hw.z - std::clamp(hw.z, b.z0, b.z1);
@@ -1729,11 +1753,11 @@ void VrHomeRoomScene::StepMonoPhysics(float dt, const Vec3& head, bool t0, bool 
   }
   // Colisiones con suelo, techo y paredes
   Vec3 P = head + mono_off_;
-  const float lim = kHalfRoom - 0.30f, ymin = monomodel::kFloorY + 0.45f, ymax = monomodel::kCeilY - 0.25f;
+  const float lim = kHalfRoom - 0.30f, ymin = monomodel::kFloorY + 0.45f, ymax = mono_ceil_ - 0.25f;
   bool on_floor = false;
   for (int pass = 0; pass < 2; ++pass) {
-    for (int bi = 0; bi < monomodel::kBoxCount; ++bi) {
-      const monomodel::Box& b = monomodel::kBoxes[bi];
+    for (int bi = 0; bi < static_cast<int>(mono_boxes_.size()); ++bi) {
+      const monomodel::Box& b = mono_boxes_[bi];
       const float ex0 = b.x0 - 0.30f, ex1 = b.x1 + 0.30f, ey0 = b.y0 - 0.25f, ey1 = b.y1 + 0.45f;
       const float ez0 = b.z0 - 0.30f, ez1 = b.z1 + 0.30f;
       if (P.x <= ex0 || P.x >= ex1 || P.y <= ey0 || P.y >= ey1 || P.z <= ez0 || P.z >= ez1) continue;
@@ -1765,7 +1789,37 @@ void VrHomeRoomScene::StepMonoPhysics(float dt, const Vec3& head, bool t0, bool 
 VrSystemAction VrHomeRoomScene::UpdateMono(float dt, bool hand_ok, const Vec3& eye_o,
                                            const Vec3& tip_dir, const Vec3& tip_w) {
   mono_cooldown_ = std::max(0.0f, mono_cooldown_ - dt);
+  {  // movimiento tactil provisional (convive con el giroscopio y con las manos)
+    const bool tvis = touch_vis_.load();
+    const float jx = touch_jx_.load(), jy = touch_jy_.load();
+    const int bt = tvis ? touch_btn_.load() : 0;
+    const float mag = std::sqrt(jx * jx + jy * jy);
+    if (tvis && mag > 0.08f) {
+      const GazeRay g = ExtractGazeRayFromHeadView(head_view_);
+      float fx = g.direction.x, fz = g.direction.z;
+      const float fl = std::sqrt(fx * fx + fz * fz);
+      if (fl > 0.05f) { fx /= fl; fz /= fl; } else { fx = 0.0f; fz = -1.0f; }
+      const float rx = -fz, rz = fx;
+      const float sp = 3.0f * std::min(1.0f, mag);
+      const float k = std::min(1.0f, dt * 6.0f);
+      mono_vel_.x += ((fx * jy + rx * jx) / mag * sp - mono_vel_.x) * k;
+      mono_vel_.z += ((fz * jy + rz * jx) / mag * sp - mono_vel_.z) * k;
+      touch_recent_ = 0.4f;
+    } else if (touch_recent_ > 0.0f) {
+      touch_recent_ -= dt;
+      const float k = std::min(1.0f, dt * 5.0f);
+      mono_vel_.x -= mono_vel_.x * k;
+      mono_vel_.z -= mono_vel_.z * k;
+    }
+    const int pressed = bt & ~touch_btn_prev_;
+    touch_btn_prev_ = bt;
+    if ((pressed & 1) && std::fabs(mono_vel_.y) < 0.6f) mono_vel_.y = 3.2f;  // A: salto
+    lob_btn_edge_ = (pressed & 2) != 0;  // B: pulsar lo que se mira (teclas y pantalla)
+  }
   UpdateMonoBody(dt);
+  cus_btn_edge_ = lob_btn_edge_;
+  UpdateLobbyComputer(dt);
+  UpdateCustomizer(dt);
   const float sn = std::sin(mono_yaw_), cs = std::cos(mono_yaw_);
   const Vec3 wr(cs, 0.0f, -sn), wn(sn, 0.0f, cs), up(0.0f, 1.0f, 0.0f);
   const float dep = Vec3::Dot(tip_w - mono_exit_pos_, wn);
@@ -2146,6 +2200,192 @@ void VrHomeRoomScene::DrawGazeReticle(const Mat4& view_proj) {
 }
 
 
+void VrHomeRoomScene::DrawTexturedMesh(GLuint tex, const std::vector<lobby::PV>& v, const Mat4& mvp, float highlight) {
+  if (panel_program_ == 0 || tex == 0 || v.empty()) return;
+  glUseProgram(panel_program_);
+  glUniformMatrix4fv(panel_mvp_uniform_, 1, GL_FALSE, mvp.m);
+  glUniform1f(panel_highlight_uniform_, highlight);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glUniform1i(panel_tex_uniform_, 0);
+  glEnableVertexAttribArray(panel_pos_attr_);
+  glEnableVertexAttribArray(panel_uv_attr_);
+  glVertexAttribPointer(panel_pos_attr_, 3, GL_FLOAT, GL_FALSE, sizeof(lobby::PV), &v[0].x);
+  glVertexAttribPointer(panel_uv_attr_, 2, GL_FLOAT, GL_FALSE, sizeof(lobby::PV), &v[0].u);
+  glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(v.size()));
+  glDisableVertexAttribArray(panel_pos_attr_);
+  glDisableVertexAttribArray(panel_uv_attr_);
+  glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void VrHomeRoomScene::LobbyActivateKey(int i) {
+  const auto& keys = lobby::Keys();
+  if (i < 0 || i >= static_cast<int>(keys.size())) return;
+  lob_press_[i] = 1.0f;
+  PushWebEvent("snd:k");
+  if (lob_page_ != 3) return;  // solo la pagina de codigo escribe
+  const char ch = keys[i].ch;
+  lob_msg_ = 0;
+  if (ch == '<') {
+    if (!lob_code_.empty()) lob_code_.pop_back();
+  } else if (ch == '>') {
+    lob_msg_ = lob_code_.size() < 4 ? 1 : 2;  // no hay servidor: nunca se simula una conexion
+  } else if (ch != ' ' && lob_code_.size() < 6) {
+    lob_code_.push_back(ch);
+  }
+}
+
+void VrHomeRoomScene::LobbyActivateSection(int s) {
+  PushWebEvent("snd:s");
+  if (s == 4) { lob_page_ = 0; lob_msg_ = 0; return; }
+  if (lob_page_ == 0 && s >= 0 && s < 4) { lob_page_ = s + 1; lob_msg_ = 0; }
+}
+
+// Apunta con la mirada (o con el dedo) a la computadora del lobby y actualiza teclas, pantalla y eventos
+void VrHomeRoomScene::UpdateLobbyComputer(float dt) {
+  const GazeRay g = ExtractGazeRayFromHeadView(head_view_);
+  const monomodel::V3 org{g.origin.x + mono_off_.x, g.origin.y + mono_off_.y, g.origin.z + mono_off_.z};
+  const monomodel::V3 dir{g.direction.x, g.direction.y, g.direction.z};
+  lob_aim_key_ = lobby::HitKey(org, dir, 3.0f);
+  lob_hover_ = -1;
+  if (lob_aim_key_ < 0) {
+    float tu = 0.0f, tv = 0.0f;
+    if (lobby::HitScreen(org, dir, 4.0f, &tu, &tv)) lob_hover_ = lobby::ScreenTarget(tu, tv, lob_page_);
+  }
+  if (lob_btn_edge_) {
+    lob_btn_edge_ = false;
+    if (lob_aim_key_ >= 0) LobbyActivateKey(lob_aim_key_);
+    else if (lob_hover_ >= 0) LobbyActivateSection(lob_hover_);
+  }
+  for (int s = 0; s < 2; ++s) {  // dedos (con las camaras): pulsar tocando
+    if (!mono_tip_ok_[s]) continue;
+    const monomodel::V3 p{mono_tip_[s].x + mono_off_.x, mono_tip_[s].y + mono_off_.y, mono_tip_[s].z + mono_off_.z};
+    float h = 0.0f;
+    const int k = lobby::PokeKey(p, &h);
+    if (k >= 0 && h < 0.02f && h > -0.04f) {
+      if (lob_arm_k_[s]) { LobbyActivateKey(k); lob_arm_k_[s] = false; }
+    } else if (k < 0 || h > 0.05f) {
+      lob_arm_k_[s] = true;
+    }
+    float d = 0.0f, tu = 0.0f, tv = 0.0f;
+    if (lobby::PokeScreen(p, &d, &tu, &tv) && d < 0.03f && d > -0.06f) {
+      const int t = lobby::ScreenTarget(tu, tv, lob_page_);
+      if (t >= 0 && lob_arm_s_[s]) { LobbyActivateSection(t); lob_arm_s_[s] = false; }
+    } else if (d > 0.10f || d < -0.2f) {
+      lob_arm_s_[s] = true;
+    }
+  }
+  for (int i = 0; i < lobby::KeyCount(); ++i) lob_press_[i] = std::max(0.0f, lob_press_[i] - dt * 6.0f);
+  lob_keys_side_.clear(); lob_keys_tex_.clear(); lob_keys_aim_.clear();
+  lobby::BuildKeys(lob_keys_side_, lob_keys_tex_, lob_keys_aim_, lob_press_, lob_aim_key_);
+  const std::string st = "scr:" + std::to_string(lob_page_) + "|" + std::to_string(lob_hover_) + "|" + lob_code_ + "|" +
+                         std::to_string(lob_msg_);
+  if (st != lob_sent_) {
+    lob_sent_ = st;
+    PushWebEvent(st);
+  }
+}
+
+void VrHomeRoomScene::ApplyAppearanceNow() {
+  lobby::ApplyAppearance(cus_fur_, cus_chest_);
+  mono_monkey_.clear();
+  monomodel::BuildMonkey(mono_monkey_);
+  mono_torso_.clear();
+  monomodel::BuildTorso(mono_torso_);
+}
+
+// Consola de colores del cuarto de personalizacion: mirada + B, o dedo
+void VrHomeRoomScene::UpdateCustomizer(float dt) {
+  (void)dt;
+  const int nf = app_fur_.exchange(-1), nc = app_chest_.exchange(-1);
+  if (nf >= 0 && nc >= 0) {
+    cus_fur_ = std::min(std::max(nf, 0), lobby::kNumPal - 1);
+    cus_chest_ = std::min(std::max(nc, 0), lobby::kNumPal - 1);
+    ApplyAppearanceNow();
+  }
+  const GazeRay g = ExtractGazeRayFromHeadView(head_view_);
+  const monomodel::V3 org{g.origin.x + mono_off_.x, g.origin.y + mono_off_.y, g.origin.z + mono_off_.z};
+  const monomodel::V3 dir{g.direction.x, g.direction.y, g.direction.z};
+  int pick = -1;
+  float tu = 0.0f, tv = 0.0f;
+  cus_hover_ = -1;
+  if (mono_off_.x > 6.0f && lobby::CusHit(org, dir, 4.0f, &tu, &tv)) cus_hover_ = lobby::CusTarget(tu, tv);
+  if (cus_btn_edge_ && cus_hover_ >= 0) pick = cus_hover_;
+  cus_btn_edge_ = false;
+  for (int s = 0; s < 2 && pick < 0; ++s) {
+    if (!mono_tip_ok_[s] || mono_off_.x <= 6.0f) continue;
+    const monomodel::V3 p{mono_tip_[s].x + mono_off_.x, mono_tip_[s].y + mono_off_.y, mono_tip_[s].z + mono_off_.z};
+    float d = 0.0f;
+    if (lobby::CusPoke(p, &d, &tu, &tv) && d < 0.03f && d > -0.06f) {
+      const int t = lobby::CusTarget(tu, tv);
+      if (t >= 0 && cus_arm_[s]) { pick = t; cus_arm_[s] = false; }
+    } else if (d > 0.10f || d < -0.2f) {
+      cus_arm_[s] = true;
+    }
+  }
+  if (pick >= 0) {
+    if (pick < 8) cus_fur_ = pick; else cus_chest_ = pick - 8;
+    ApplyAppearanceNow();
+    PushWebEvent("snd:s");
+    PushWebEvent("col:" + std::to_string(cus_fur_) + "|" + std::to_string(cus_chest_));
+  }
+  const std::string st = "cus:" + std::to_string(cus_fur_) + "|" + std::to_string(cus_chest_) + "|" + std::to_string(cus_hover_);
+  if (st != cus_sent_) {
+    cus_sent_ = st;
+    PushWebEvent(st);
+  }
+}
+
+void VrHomeRoomScene::SetTouchControls(float jx, float jy, int buttons, bool visible) {
+  touch_jx_.store(jx);
+  touch_jy_.store(jy);
+  touch_btn_.store(buttons);
+  touch_vis_.store(visible);
+}
+
+// HUD tactil provisional, fijo al visor: joystick abajo-izquierda, botones abajo-derecha, ocultar arriba-derecha
+std::vector<VrHomeRoomScene::ColorVertex> VrHomeRoomScene::BuildMonoHud() const {
+  std::vector<ColorVertex> v;
+  const float z = -1.0f;
+  auto ring = [&](float cx, float cy, float r0, float r1, float cr, float cg, float cb, float ca) {
+    const int n = 28;
+    for (int i = 0; i < n; ++i) {
+      const float a0 = 6.2831853f * i / n, a1 = 6.2831853f * (i + 1) / n;
+      const float c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+      v.push_back({cx + c0 * r0, cy + s0 * r0, z, cr, cg, cb, ca});
+      v.push_back({cx + c0 * r1, cy + s0 * r1, z, cr, cg, cb, ca});
+      v.push_back({cx + c1 * r1, cy + s1 * r1, z, cr, cg, cb, ca});
+      v.push_back({cx + c0 * r0, cy + s0 * r0, z, cr, cg, cb, ca});
+      v.push_back({cx + c1 * r1, cy + s1 * r1, z, cr, cg, cb, ca});
+      v.push_back({cx + c1 * r0, cy + s1 * r0, z, cr, cg, cb, ca});
+    }
+  };
+  ring(0.0f, 0.0f, 0.0f, 0.007f, 1.0f, 0.74f, 0.42f, (lob_aim_key_ >= 0 || lob_hover_ >= 0) ? 0.95f : 0.45f);
+  const bool vis = touch_vis_.load();
+  ring(0.50f, 0.40f, 0.0f, 0.055f, 0.08f, 0.08f, 0.09f, 0.55f);
+  ring(0.50f, 0.40f, 0.050f, 0.058f, 1.0f, 0.74f, 0.42f, vis ? 0.85f : 0.35f);
+  if (vis) ring(0.50f, 0.40f, 0.0f, 0.018f, 1.0f, 0.74f, 0.42f, 0.85f);
+  if (!vis) return v;
+  const float jx = touch_jx_.load(), jy = touch_jy_.load();
+  const bool act = (jx * jx + jy * jy) > 0.01f;
+  ring(-0.46f, -0.28f, 0.0f, 0.16f, 0.08f, 0.08f, 0.09f, 0.45f);
+  ring(-0.46f, -0.28f, 0.152f, 0.162f, 1.0f, 0.74f, 0.42f, 0.6f);
+  ring(-0.46f + jx * 0.09f, -0.28f + jy * 0.09f, 0.0f, 0.065f, 1.0f, 0.74f, 0.42f, act ? 0.9f : 0.55f);
+  const int bt = touch_btn_.load();
+  const float bx[3] = {0.46f, 0.30f, 0.46f}, by[3] = {-0.18f, -0.28f, -0.38f};
+  for (int k = 0; k < 3; ++k) {
+    const bool on = (bt >> k) & 1;
+    ring(bx[k], by[k], 0.0f, 0.075f, 0.08f, 0.08f, 0.09f, 0.5f);
+    ring(bx[k], by[k], 0.070f, 0.079f, 1.0f, 0.74f, 0.42f, on ? 0.95f : 0.6f);
+    if (on) ring(bx[k], by[k], 0.0f, 0.06f, 1.0f, 0.74f, 0.42f, 0.7f);
+  }
+  const float ax = bx[0], ay = by[0];  // boton A: flecha hacia arriba (salto)
+  v.push_back({ax - 0.03f, ay - 0.02f, z, 1.0f, 0.74f, 0.42f, 0.95f});
+  v.push_back({ax + 0.03f, ay - 0.02f, z, 1.0f, 0.74f, 0.42f, 0.95f});
+  v.push_back({ax, ay + 0.035f, z, 1.0f, 0.74f, 0.42f, 0.95f});
+  return v;
+}
+
 void VrHomeRoomScene::SetHandLandmarks(const float* points, int count) {
   std::lock_guard<std::mutex> lock(hand_mutex_);
   if (!points || count <= 0) {
@@ -2203,6 +2443,11 @@ void VrHomeRoomScene::RenderEye(
   // 1. Habitación 3D completa de 360 grados
   if (mono_active_) {
     DrawColoredMesh(mono_room_, GL_TRIANGLES, mono_vp);
+    DrawTexturedMesh(textures_[kTexLobbyScreen], lob_screen_, mono_vp, 0.0f);
+    DrawColoredMesh(lob_keys_side_, GL_TRIANGLES, mono_vp);
+    DrawTexturedMesh(textures_[kTexLobbyKeys], lob_keys_tex_, mono_vp, 0.0f);
+    DrawTexturedMesh(textures_[kTexLobbyKeys], lob_keys_aim_, mono_vp, 0.7f);
+    DrawTexturedMesh(textures_[kTexLobbyColor], cus_screen_, mono_vp, 0.0f);
   } else if (!camera_texture_ready_) {
     DrawColoredMesh(room_triangles_, GL_TRIANGLES, view_proj);
     glLineWidth(1.5f);
@@ -2242,13 +2487,33 @@ void VrHomeRoomScene::RenderEye(
   if (mono_active_) {
     const float sway = 0.25f * std::sin(elapsed_seconds_ * 0.7f);
     const float breathe = 1.0f + 0.012f * std::sin(elapsed_seconds_ * 2.2f);
+    const lobby::V3 mp = lobby::MonkeyPos();
     const Mat4 model = Mat4::Multiply(
-        Mat4::Translation(mono_pos_.x, mono_pos_.y + 0.02f * std::sin(elapsed_seconds_ * 1.3f), mono_pos_.z),
-        Mat4::Multiply(Mat4::RotationY(mono_yaw_ + sway), Mat4::Scale(1.5f, 1.5f * breathe, 1.5f)));
-    DrawColoredMesh(mono_monkey_, GL_TRIANGLES, Mat4::Multiply(mono_vp, model));
+        Mat4::Translation(mp.x, mp.y + 0.03f * std::sin(elapsed_seconds_ * 1.3f), mp.z),
+        Mat4::Multiply(Mat4::RotationY(elapsed_seconds_ * 0.6f + sway), Mat4::Scale(1.5f, 1.5f * breathe, 1.5f)));
+    if (mono_off_.x > 6.0f) DrawColoredMesh(mono_monkey_, GL_TRIANGLES, Mat4::Multiply(mono_vp, model));  // personaje en el tubo
+    if (mono_off_.x > 6.0f || mono_off_.z > 6.0f) {  // vidrio de los tubos
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      glDepthMask(GL_FALSE);
+      DrawColoredMesh(lob_glass_, GL_TRIANGLES, mono_vp);
+      glDepthMask(GL_TRUE);
+      glDisable(GL_BLEND);
+    }
     DrawColoredMesh(mono_dyn_, GL_TRIANGLES, view_proj);
     DrawColoredMesh(mono_torso_, GL_TRIANGLES, Mat4::Multiply(view_proj, mono_torso_model_));
     DrawTexturedPanel(textures_[kTexCsExit], mono_exit_pos_, mono_yaw_, 0.20f, 0.073f, mono_hover_exit_, false, 0.0f, view_proj);
+    {
+      const std::vector<ColorVertex> hud = BuildMonoHud();
+      const Mat4 hud_vp = Mat4::Multiply(
+          eye_projection_matrix, Mat4::Translation(eye_view_matrix.m[12], eye_view_matrix.m[13], eye_view_matrix.m[14]));
+      glDisable(GL_DEPTH_TEST);
+      glEnable(GL_BLEND);
+      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      DrawColoredMesh(hud, GL_TRIANGLES, hud_vp);
+      glDisable(GL_BLEND);
+      glEnable(GL_DEPTH_TEST);
+    }
   }
   if (web_active_) {
     DrawTexturedPanel(textures_[kTexWebPage], WebPoint(0.0f, 0.0f), web_yaw_, kWebPageW * web_scale_, kWebPageH * web_scale_, false, false, 0.0f, view_proj);

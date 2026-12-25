@@ -73,6 +73,186 @@ object VrMenuTextureFactory {
         uploadTile(nativeHandle, 35, 2, "Google")
         uploadTile(nativeHandle, 36, 3, "YouTube")
         uploadTile(nativeHandle, 37, 4, "Mono VR")
+        uploadLobbyScreen(nativeHandle, lobPage, lobHover, lobCode, lobMsg)
+        uploadLobbyKeys(nativeHandle)
+        uploadCustomScreen(nativeHandle, cusFur, cusChest, cusHover)
+    }
+
+    private var cusFur = 0
+    private var cusChest = 0
+    private var cusHover = -1
+
+    // Consola de personalizacion (1024x512). Rectangulos iguales a CusTarget() del motor.
+    fun uploadCustomScreen(nativeHandle: Long, fur: Int, chest: Int, hover: Int) {
+        cusFur = fur; cusChest = chest; cusHover = hover
+        val w = 1024
+        val h = 512
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val amber = Color.rgb(255, 189, 107)
+        val bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        c.drawColor(Color.rgb(9, 11, 15))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = amber; p.textSize = 38f; p.typeface = bold; p.textAlign = Paint.Align.LEFT
+        c.drawText("PERSONALIZACI\u00d3N", 40f, 62f, p)
+        p.color = Color.argb(140, 255, 189, 107); p.strokeWidth = 2f
+        c.drawLine(40f, 80f, w - 40f, 80f, p)
+        val furNames = arrayOf("Marr\u00f3n", "Grafito", "Rojizo", "Dorado", "Humo", "Bosque", "Acero", "Violeta")
+        val chestNames = arrayOf("Crema", "Blanco", "Gris", "\u00c1mbar", "Rosa", "Menta", "Celeste", "Negro")
+        val furCols = intArrayOf(Color.rgb(120, 82, 70), Color.rgb(70, 72, 82), Color.rgb(170, 75, 45), Color.rgb(190, 140, 70),
+            Color.rgb(190, 190, 196), Color.rgb(50, 100, 70), Color.rgb(60, 95, 150), Color.rgb(110, 70, 150))
+        val chestCols = intArrayOf(Color.rgb(230, 194, 138), Color.rgb(242, 242, 238), Color.rgb(158, 160, 170), Color.rgb(242, 184, 90),
+            Color.rgb(235, 190, 185), Color.rgb(165, 220, 200), Color.rgb(173, 205, 235), Color.rgb(51, 51, 56))
+        for (part in 0..1) {
+            val y0 = (if (part == 0) 0.30f else 0.67f) * h
+            p.style = Paint.Style.FILL; p.color = Color.rgb(241, 245, 249); p.textSize = 28f; p.typeface = bold
+            val label = if (part == 0) "Pelaje" else "Pecho y cara"
+            val sel = if (part == 0) furNames[fur.coerceIn(0, 7)] else chestNames[chest.coerceIn(0, 7)]
+            c.drawText("$label  \u00b7  $sel", 50f, y0 - 14f, p)
+            for (i in 0..7) {
+                val r = RectF((0.05f + i * 0.1125f) * w, y0, (0.05f + i * 0.1125f + 0.10f) * w, y0 + 0.20f * h)
+                p.style = Paint.Style.FILL
+                p.color = if (part == 0) furCols[i] else chestCols[i]
+                c.drawRoundRect(r, 12f, 12f, p)
+                val chosen = (if (part == 0) fur else chest) == i
+                val hov = hover == part * 8 + i
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = if (hov) 7f else if (chosen) 6f else 2f
+                p.color = if (hov) Color.WHITE else if (chosen) amber else Color.argb(110, 255, 189, 107)
+                c.drawRoundRect(r, 12f, 12f, p)
+            }
+        }
+        p.style = Paint.Style.FILL; p.color = Color.rgb(148, 163, 184); p.textSize = 22f; p.typeface = Typeface.SANS_SERIF
+        c.drawText("Mir\u00e1 un color y pulsa B. Se guarda solo.", 40f, h - 22f, p)
+        uploadBitmap(nativeHandle, 40, bmp)
+    }
+
+    private var lobPage = 0
+    private var lobHover = -1
+    private var lobCode = ""
+    private var lobMsg = 0
+
+    // Pantalla de la computadora del lobby (textura 1024x576). Los rectangulos coinciden con ScreenTarget() del motor.
+    fun uploadLobbyScreen(nativeHandle: Long, page: Int, hover: Int, code: String, msg: Int) {
+        lobPage = page; lobHover = hover; lobCode = code; lobMsg = msg
+        val w = 1024
+        val h = 576
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val amber = Color.rgb(255, 189, 107)
+        val grey = Color.rgb(148, 163, 184)
+        val bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        c.drawColor(Color.rgb(9, 11, 15))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.argb(26, 255, 189, 107)
+        p.strokeWidth = 1f
+        for (x in 0..w step 64) c.drawLine(x.toFloat(), 0f, x.toFloat(), h.toFloat(), p)
+        for (y in 0..h step 64) c.drawLine(0f, y.toFloat(), w.toFloat(), y.toFloat(), p)
+        p.color = amber; p.textSize = 40f; p.typeface = bold; p.textAlign = Paint.Align.LEFT
+        c.drawText("VR OS  \u00b7  RED", 40f, 66f, p)
+        p.color = grey; p.textSize = 24f; p.textAlign = Paint.Align.RIGHT
+        c.drawText("SIN SERVIDOR", w - 40f, 62f, p)
+        p.color = Color.argb(140, 255, 189, 107); p.strokeWidth = 2f
+        c.drawLine(40f, 84f, w - 40f, 84f, p)
+        val titles = arrayOf("Buscar partida p\u00fablica", "Crear partida privada", "Introducir c\u00f3digo de sala", "Invitar amigos")
+        val subs = arrayOf("Partidas abiertas", "Sala con c\u00f3digo", "Unirse con c\u00f3digo", "Enviar invitaciones")
+        if (page == 0) {
+            for (k in 0..3) {
+                val x0 = (0.04f + (k % 2) * 0.48f) * w
+                val y0 = (0.20f + (k / 2) * 0.38f) * h
+                val r = RectF(x0, y0, x0 + 0.44f * w, y0 + 0.34f * h)
+                p.style = Paint.Style.FILL
+                p.color = if (hover == k) Color.rgb(44, 34, 22) else Color.rgb(18, 22, 29)
+                c.drawRoundRect(r, 14f, 14f, p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = if (hover == k) 5f else 2f
+                p.color = if (hover == k) amber else Color.argb(150, 255, 189, 107)
+                c.drawRoundRect(r, 14f, 14f, p)
+                p.style = Paint.Style.FILL
+                p.color = amber; p.textSize = 64f; p.typeface = bold; p.textAlign = Paint.Align.LEFT
+                c.drawText("${k + 1}", r.left + 28f, r.top + 84f, p)
+                p.color = Color.rgb(241, 245, 249); p.textSize = 29f
+                c.drawText(titles[k], r.left + 28f, r.top + 128f, p)
+                p.color = grey; p.textSize = 22f; p.typeface = Typeface.SANS_SERIF
+                c.drawText(subs[k], r.left + 28f, r.top + 160f, p)
+            }
+        } else {
+            val k = (page - 1).coerceIn(0, 3)
+            p.style = Paint.Style.FILL
+            p.color = amber; p.textSize = 44f; p.typeface = bold; p.textAlign = Paint.Align.LEFT
+            c.drawText("${k + 1}  ${titles[k]}", 40f, 150f, p)
+            p.color = Color.rgb(241, 245, 249); p.textSize = 26f; p.typeface = Typeface.SANS_SERIF
+            val desc = when (k) {
+                0 -> "Aqu\u00ed aparecer\u00e1n las partidas p\u00fablicas disponibles."
+                1 -> "Aqu\u00ed se crear\u00e1 una sala privada y su c\u00f3digo."
+                2 -> "Escrib\u00ed el c\u00f3digo con el teclado y presion\u00e1 ENTER."
+                else -> "Aqu\u00ed podr\u00e1s invitar a tus amigos a tu sala."
+            }
+            c.drawText(desc, 40f, 205f, p)
+            if (k == 2) {
+                for (i in 0 until 6) {
+                    val r = RectF(40f + i * 86f, 240f, 40f + i * 86f + 74f, 330f)
+                    p.style = Paint.Style.FILL; p.color = Color.rgb(18, 22, 29)
+                    c.drawRoundRect(r, 10f, 10f, p)
+                    p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = Color.argb(170, 255, 189, 107)
+                    c.drawRoundRect(r, 10f, 10f, p)
+                    if (i < code.length) {
+                        p.style = Paint.Style.FILL; p.color = amber; p.textSize = 54f; p.typeface = bold
+                        p.textAlign = Paint.Align.CENTER
+                        c.drawText(code[i].toString(), r.centerX(), r.centerY() + 19f, p)
+                    }
+                }
+                p.textAlign = Paint.Align.LEFT
+            } else {
+                p.style = Paint.Style.FILL; p.color = grey; p.textSize = 24f
+                c.drawText("Estado: el sistema multijugador todav\u00eda no est\u00e1 implementado.", 40f, 270f, p)
+            }
+            val note = when (msg) {
+                1 -> "C\u00f3digo incompleto: ingres\u00e1 al menos 4 caracteres."
+                2 -> "Sin servidor: todav\u00eda no se puede entrar a la sala $code."
+                else -> ""
+            }
+            if (note.isNotEmpty()) {
+                p.style = Paint.Style.FILL; p.color = Color.rgb(248, 180, 120); p.textSize = 26f; p.textAlign = Paint.Align.LEFT
+                c.drawText(note, 40f, 400f, p)
+            }
+            val b = RectF(0.04f * w, 0.84f * h, 0.30f * w, 0.96f * h)
+            p.style = Paint.Style.FILL; p.color = if (hover == 4) Color.rgb(44, 34, 22) else Color.rgb(18, 22, 29)
+            c.drawRoundRect(b, 12f, 12f, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = if (hover == 4) 5f else 2f
+            p.color = if (hover == 4) amber else Color.argb(150, 255, 189, 107)
+            c.drawRoundRect(b, 12f, 12f, p)
+            p.style = Paint.Style.FILL; p.color = amber; p.textSize = 30f; p.typeface = bold; p.textAlign = Paint.Align.CENTER
+            c.drawText("\u2190 Volver", b.centerX(), b.centerY() + 10f, p)
+        }
+        uploadBitmap(nativeHandle, 38, bmp)
+    }
+
+    // Atlas de leyendas del teclado (1024x256): celdas de 64 px y especiales en la fila de abajo
+    private fun uploadLobbyKeys(nativeHandle: Long) {
+        val bmp = Bitmap.createBitmap(1024, 256, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val keyCol = Color.rgb(44, 46, 52)
+        val rim = Color.rgb(24, 25, 29)
+        c.drawColor(keyCol)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        p.color = Color.rgb(240, 228, 205)
+        p.textAlign = Paint.Align.CENTER
+        val atlas = "1234567890QWERTYUIOPASDFGHJKLZXCVBNM"
+        p.textSize = 38f
+        for (i in atlas.indices) {
+            val cx = (i % 16) * 64f + 32f
+            val cy = (i / 16) * 64f + 32f
+            c.drawText(atlas[i].toString(), cx, cy + 13f, p)
+        }
+        p.textSize = 30f
+        c.drawText("BORRAR", 128f, 192f + 42f, p)
+        c.drawText("ENTER", 384f, 192f + 42f, p)
+        c.drawText("ESPACIO", 640f, 192f + 42f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = rim
+        for (i in 0 until 36) c.drawRect((i % 16) * 64f + 1f, (i / 16) * 64f + 1f, (i % 16) * 64f + 63f, (i / 16) * 64f + 63f, p)
+        uploadBitmap(nativeHandle, 39, bmp)
     }
 
     private fun uploadHomeBanner(nativeHandle: Long) {

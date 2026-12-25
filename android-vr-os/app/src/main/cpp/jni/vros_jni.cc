@@ -231,4 +231,15 @@ Java_com_vros_app_VrNativeBridge_nativeUploadTexture(
   }
 }
 
+JNIEXPORT void JNICALL
+Java_com_vros_app_VrNativeBridge_nativeSetTouchControls(
+    JNIEnv*, jobject, jlong handle, jfloat jx, jfloat jy, jint buttons, jboolean visible) {
+  if (auto* engine = FromHandle(handle)) engine->SetTouchControls(jx, jy, buttons, visible == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_vros_app_VrNativeBridge_nativeSetAppearance(JNIEnv*, jobject, jlong handle, jint fur, jint chest) {
+  if (auto* engine = FromHandle(handle)) engine->SetAppearance(fur, chest);
+}
+
 }  // extern "C"

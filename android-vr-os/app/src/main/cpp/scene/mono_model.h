@@ -38,6 +38,7 @@ inline C3 Scale(C3 a, float s) { return {a.r * s, a.g * s, a.b * s}; }
 // Transformacion local->mundo (ejes ortonormales; puede ser un reflejo para la mano izquierda)
 struct Xf { V3 o{0, 0, 0}, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}; };
 inline Xf g_xf;
+inline float g_jit = 1.0f;
 struct XfScope {
   Xf prev;
   explicit XfScope(const Xf& x) : prev(g_xf) { g_xf = x; }
@@ -51,7 +52,7 @@ inline void Put(std::vector<CV>& o, V3 p, V3 n, C3 c) {
   const V3 nw = Norm(Add(Mul(t.x, n.x), Add(Mul(t.y, n.y), Mul(t.z, n.z))));
   const float d = nw.x * 0.35f + nw.y * 0.75f + nw.z * 0.55f;
   const float shade = 0.55f + 0.50f * std::max(0.0f, d);
-  const float j = 1.0f + (Hash3(p.x * 91.0f, p.y * 77.0f, p.z * 63.0f) - 0.5f) * 0.10f;  // pelaje suave
+  const float j = 1.0f + (Hash3(p.x * 91.0f, p.y * 77.0f, p.z * 63.0f) - 0.5f) * 0.10f * g_jit;  // pelaje suave
   const float k = shade * j;
   o.push_back({pw.x, pw.y, pw.z, std::min(1.0f, c.r * k), std::min(1.0f, c.g * k), std::min(1.0f, c.b * k), 1.0f});
 }
@@ -147,7 +148,8 @@ struct Pal {
   C3 skin{0.82f, 0.58f, 0.50f}, skinD{0.58f, 0.38f, 0.33f}, hand{0.40f, 0.29f, 0.27f}, palm{0.55f, 0.42f, 0.40f};
   C3 nail{0.55f, 0.45f, 0.38f};
 };
-inline const Pal& P() { static const Pal p; return p; }
+inline Pal& PM() { static Pal p; return p; }
+inline const Pal& P() { return PM(); }
 
 // ---- Torso (mitad superior, sin piernas) ----
 template <class CV>
@@ -228,6 +230,56 @@ void BuildHead(std::vector<CV>& o) {
     o[i].y = hc.y + (o[i].y - hc.y) * 1.6f + 0.07f;
     o[i].z = hc.z + (o[i].z - hc.z) * 1.6f;
   }
+}
+
+// ---- Cabeza v2: mas parecida al capuchino de la foto ----
+template <class CV>
+void BuildHead2(std::vector<CV>& o) {
+  const Pal& k = P();
+  const V3 hc{0.0f, 0.37f, 0.02f};
+  auto skull = [&](float nx, float ny, float nz) {
+    const float peak = 0.20f * std::max(0.0f, 1.0f - std::fabs(nx) / 0.30f);  // pico de viuda
+    const float t = ny - 0.25f * nz + 0.10f * std::fabs(nx);
+    const float cap = Smooth(0.38f - peak - 0.05f, 0.38f - peak + 0.05f, t);
+    const float back = Smooth(0.10f, -0.30f, nz);
+    const C3 dk = Mix(k.dark, k.rust, 0.25f);
+    return Mix(Mix(k.cream, dk, cap), dk, back);
+  };
+  Ellipsoid(o, {hc.x, hc.y - 0.17f, hc.z - 0.02f}, {0.10f, 0.07f, 0.09f}, [&](float, float, float) { return k.dark; }, 12, 8);
+  Ellipsoid(o, hc, {0.19f, 0.175f, 0.18f}, skull, 28, 20);
+  g_jit = 0.03f;
+  for (int s = -1; s <= 1; s += 2) {
+    const float sd = static_cast<float>(s);
+    const float ex = sd * 0.062f, ey = hc.y + 0.018f;
+    Ellipsoid(o, {sd * 0.145f, hc.y - 0.045f, hc.z + 0.045f}, {0.052f, 0.072f, 0.062f}, [&](float, float, float) { return k.cream; }, 14, 10);
+    Ellipsoid(o, {sd * 0.170f, hc.y + 0.020f, hc.z + 0.000f}, {0.030f, 0.050f, 0.050f}, [&](float, float, float) { return Mix(k.cream, k.tan, 0.4f); }, 10, 8);
+    Ellipsoid(o, {sd * 0.192f, hc.y, hc.z - 0.005f}, {0.026f, 0.048f, 0.040f}, [&](float, float, float) { return k.skin; }, 12, 8);
+    Ellipsoid(o, {sd * 0.198f, hc.y, hc.z + 0.001f}, {0.017f, 0.032f, 0.026f}, [&](float, float, float) { return k.skinD; }, 10, 6);
+    Ellipsoid(o, {ex, ey, hc.z + 0.150f}, {0.037f, 0.035f, 0.020f}, [&](float, float, float) { return Mix(k.skinD, k.skin, 0.4f); }, 12, 8);
+    Ball(o, {ex, ey, hc.z + 0.158f}, 0.026f, {0.09f, 0.045f, 0.035f}, 14, 10);
+    Ball(o, {ex, ey, hc.z + 0.167f}, 0.0165f, {0.30f, 0.15f, 0.08f}, 12, 8);
+    Ball(o, {ex, ey, hc.z + 0.176f}, 0.0090f, {0.02f, 0.01f, 0.01f}, 8, 6);
+    Ball(o, {ex + sd * 0.004f, ey + 0.009f, hc.z + 0.182f}, 0.0060f, {1.0f, 1.0f, 1.0f}, 6, 4);
+    Ellipsoid(o, {ex, ey + 0.030f, hc.z + 0.158f}, {0.030f, 0.011f, 0.016f}, [&](float, float, float) { return k.skin; }, 10, 6);
+    Limb(o, {sd * 0.095f, ey + 0.048f, hc.z + 0.146f}, {sd * 0.030f, ey + 0.052f, hc.z + 0.168f}, 0.007f, 0.006f, Mix(k.skinD, k.dark, 0.3f), 5, false);
+    Ball(o, {sd * 0.013f, hc.y - 0.050f, hc.z + 0.182f}, 0.0065f, {0.22f, 0.10f, 0.08f}, 6, 4);
+  }
+  Ellipsoid(o, {0.0f, hc.y - 0.062f, hc.z + 0.140f}, {0.062f, 0.046f, 0.045f}, [&](float, float ny, float) {
+    return Mix(C3{0.84f, 0.62f, 0.55f}, C3{0.93f, 0.76f, 0.68f}, Smooth(-0.4f, 0.8f, ny));
+  }, 16, 12);
+  Ellipsoid(o, {0.0f, hc.y - 0.008f, hc.z + 0.166f}, {0.022f, 0.040f, 0.016f}, [&](float, float, float) { return Mix(k.cream, k.skin, 0.35f); }, 8, 6);
+  Ellipsoid(o, {0.0f, hc.y - 0.118f, hc.z + 0.118f}, {0.050f, 0.030f, 0.040f}, [&](float, float, float) { return Mix(k.cream, k.skin, 0.45f); }, 10, 8);
+  for (int i = 0; i < 12; ++i) {  // sonrisa suave, esquinas hacia arriba, pegada al hocico
+    auto pt = [&](float x) {
+      const float y = hc.y - 0.094f + 3.6f * x * x;
+      const float dy = (y - (hc.y - 0.062f)) / 0.046f;
+      const float r = std::max(0.0f, 1.0f - (x / 0.062f) * (x / 0.062f) - dy * dy);
+      return V3{x, y, hc.z + 0.140f + 0.045f * std::sqrt(r) + 0.001f};
+    };
+    const float x0 = -0.048f + 0.008f * i;
+    Limb(o, pt(x0), pt(x0 + 0.008f), 0.0030f, 0.0030f, {0.48f, 0.26f, 0.22f}, 4, false);
+  }
+  g_jit = 1.0f;
 }
 
 // ---- Brazo largo y musculoso (S hombro, E codo, W muneca) ----
@@ -315,7 +367,7 @@ inline V3 SolveElbow(V3 S, V3 Wt, float L1, float L2, V3 pole, V3* Wout) {
 template <class CV>
 void BuildMonkey(std::vector<CV>& o) {
   BuildTorso(o);
-  BuildHead(o);
+  BuildHead2(o);
   for (int s = -1; s <= 1; s += 2) {
     const float sd = static_cast<float>(s);
     const V3 S{sd * 0.21f, 0.07f, 0.0f};

@@ -9,6 +9,12 @@
 #include <thread>
 #include <vector>
 #include "chess/chess_engine.h"
+#include <atomic>
+#include <string>
+#include "scene/mono_model.h"
+#include "scene/lobby_computer.h"
+#include "scene/lobby_custom.h"
+#include "scene/lobby_tube2.h"
 #include "core/vr_scene.h"
 
 namespace vros {
@@ -53,7 +59,10 @@ enum TextureSlot : int32_t {
   kTexAppGoogle = 35,
   kTexAppYoutube = 36,
   kTexMonoTile = 37,
-  kTexSlotCount = 38,
+  kTexLobbyScreen = 38,
+  kTexLobbyKeys = 39,
+  kTexLobbyColor = 40,
+  kTexSlotCount = 41,
 };
 
 struct FloatingButton3D {
@@ -108,6 +117,8 @@ class VrHomeRoomScene : public VrExperience {
 
   void SetMenuScale(float scale);
   void SetHandLandmarks(const float* points, int count);
+  void SetTouchControls(float jx, float jy, int buttons, bool visible);
+  void SetAppearance(int fur, int chest) { app_fur_.store(fur); app_chest_.store(chest); }
   bool PollWebEvent(std::string* out);
   void SetHeadView(const Mat4& head_view) { head_view_ = head_view; }
   float GetMenuScale() const { return menu_scale_; }
@@ -191,8 +202,40 @@ class VrHomeRoomScene : public VrExperience {
   bool mono_touching_ = true;
   bool mono_prev_pinch_ = false;
   float mono_cooldown_ = 0.0f;
+  std::atomic<float> touch_jx_{0.0f}, touch_jy_{0.0f};
+  std::atomic<int> touch_btn_{0};
+  std::atomic<bool> touch_vis_{true};
+  int touch_btn_prev_ = 0;
+  float touch_recent_ = 0.0f;
+  std::vector<ColorVertex> BuildMonoHud() const;
+  // computadora del lobby
+  std::vector<lobby::PV> lob_screen_, lob_keys_tex_, lob_keys_aim_;
+  std::vector<ColorVertex> lob_keys_side_;
+  float lob_press_[64] = {};
+  int lob_page_ = 0, lob_hover_ = -1, lob_aim_key_ = -1, lob_msg_ = 0;
+  bool lob_btn_edge_ = false;
+  bool lob_arm_k_[2] = {true, true}, lob_arm_s_[2] = {true, true};
+  std::string lob_code_, lob_sent_;
+  Vec3 mono_tip_[2];
+  bool mono_tip_ok_[2] = {false, false};
+  void UpdateLobbyComputer(float dt);
+  // personalizacion
+  std::vector<ColorVertex> lob_glass_;
+  std::vector<lobby::PV> cus_screen_;
+  int cus_fur_ = 0, cus_chest_ = 0, cus_hover_ = -1;
+  bool cus_btn_edge_ = false;
+  bool cus_arm_[2] = {true, true};
+  std::atomic<int> app_fur_{-1}, app_chest_{-1};
+  std::string cus_sent_;
+  void ApplyAppearanceNow();
+  void UpdateCustomizer(float dt);
+  void LobbyActivateKey(int i);
+  void LobbyActivateSection(int s);
+  void DrawTexturedMesh(GLuint tex, const std::vector<lobby::PV>& v, const Mat4& mvp, float highlight);
   bool mono_hover_exit_ = false;
   std::vector<ColorVertex> mono_room_;
+  std::vector<monomodel::Box> mono_boxes_;  // colision del mundo
+  float mono_half_ = 6.0f, mono_ceil_ = 3.4f;
   std::vector<ColorVertex> mono_monkey_;
   struct MonoHandState {
     Vec3 pos, y, x;

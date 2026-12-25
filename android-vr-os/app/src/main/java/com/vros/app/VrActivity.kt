@@ -61,6 +61,55 @@ class VrActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     private var diagFrameCount = 0
     private var diagFrameSaved = false
     private var handMissCount = 0
+    private var uiTracks: Array<android.media.AudioTrack?>? = null
+
+    private fun makeTrack(pcm: ShortArray): android.media.AudioTrack? = try {
+        val t = android.media.AudioTrack.Builder()
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_GAME)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            )
+            .setAudioFormat(
+                android.media.AudioFormat.Builder()
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(22050).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()
+            )
+            .setBufferSizeInBytes(pcm.size * 2)
+            .setTransferMode(android.media.AudioTrack.MODE_STATIC).build()
+        t.write(pcm, 0, pcm.size)
+        t
+    } catch (e: Throwable) { null }
+
+    // Sonidos discretos de interfaz: 0 = tecla, 1 = seleccion
+    private fun playUiSound(kind: Int) {
+        try {
+            if (uiTracks == null) {
+                val key = ShortArray(780) { i ->
+                    val t = i / 22050.0
+                    (Math.sin(2 * Math.PI * 1500 * t) * Math.exp(-t * 110) * 5200).toInt().toShort()
+                }
+                val sel = ShortArray(1500) { i ->
+                    val t = i / 22050.0
+                    (Math.sin(2 * Math.PI * (880 + 6000 * t) * t) * Math.exp(-t * 40) * 4200).toInt().toShort()
+                }
+                uiTracks = arrayOf(makeTrack(key), makeTrack(sel))
+            }
+            val t = uiTracks?.getOrNull(kind) ?: return
+            t.stop()
+            t.reloadStaticData()
+            t.play()
+        } catch (e: Throwable) {
+        }
+    }
+    // Controles tactiles provisionales (solo en el juego del mono)
+    @Volatile private var touchMono = false
+    private var touchVisible = true
+    private var joyId = -1
+    private var joyX0 = 0f
+    private var joyY0 = 0f
+    private var joyX = 0f
+    private var joyY = 0f
     private var smoothPoints: FloatArray? = null
     private val showCameraBackground = false
     private var handCameraProvider: ProcessCameraProvider? = null
@@ -347,7 +396,79 @@ class VrActivity : AppCompatActivity(), GLSurfaceView.Renderer {
     }
 
     // Disparador capacitivo de Cardboard o toque en pantalla para seleccionar el botón que mirás
+    private fun sendTouchControls(jx: Float, jy: Float, mask: Int) {
+        val h = nativeHandle
+        if (h != 0L) VrNativeBridge.nativeSetTouchControls(h, jx, jy, mask, touchVisible)
+    }
+
+    private fun handleMonoTouch(e: MotionEvent) {
+        val w = glSurfaceView.width.toFloat().coerceAtLeast(1f)
+        val h = glSurfaceView.height.toFloat().coerceAtLeast(1f)
+        val half = w / 2f
+        // 0 nada, 1 joystick, 2 botones, 3 mostrar/ocultar. Se usa la posicion dentro de cada ojo.
+        fun region(px: Float, py: Float): Int {
+            val u = (px % half) / half
+            val v = py / h
+            return if (u > 0.80f && v < 0.25f) 3 else if (v < 0.25f) 0 else if (u < 0.5f) 1 else 2
+        }
+        val act = e.actionMasked
+        val ai = e.actionIndex
+        when (act) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val r = region(e.getX(ai), e.getY(ai))
+                if (r == 3) {
+                    touchVisible = !touchVisible
+                    joyId = -1
+                } else if (r == 1 && touchVisible && joyId < 0) {
+                    joyId = e.getPointerId(ai)
+                    joyX0 = e.getX(ai); joyY0 = e.getY(ai); joyX = joyX0; joyY = joyY0
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val i = e.findPointerIndex(joyId)
+                if (i >= 0) { joyX = e.getX(i); joyY = e.getY(i) }
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (e.getPointerId(ai) == joyId) joyId = -1
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> joyId = -1
+        }
+        var mask = 0
+        val ending = act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL
+        if (touchVisible && !ending) {
+            for (i in 0 until e.pointerCount) {
+                if (act == MotionEvent.ACTION_POINTER_UP && i == ai) continue
+                if (e.getPointerId(i) == joyId) continue
+                val px = e.getX(i); val py = e.getY(i)
+                if (region(px, py) != 2) continue
+                val u = (px % half) / half
+                val v = py / h
+                val bx = floatArrayOf(0.84f, 0.66f, 0.84f)
+                val by = floatArrayOf(0.62f, 0.76f, 0.88f)
+                var best = 0
+                var bd = 9f
+                for (k in 0..2) {
+                    val d = (u - bx[k]) * (u - bx[k]) + (v - by[k]) * (v - by[k])
+                    if (d < bd) { bd = d; best = k }
+                }
+                mask = mask or (1 shl best)
+            }
+        }
+        var jx = 0f
+        var jy = 0f
+        if (joyId >= 0 && touchVisible) {
+            val rad = 0.16f * h
+            jx = (joyX - joyX0) / rad
+            jy = -(joyY - joyY0) / rad
+            val len = Math.sqrt((jx * jx + jy * jy).toDouble()).toFloat()
+            if (len > 1f) { jx /= len; jy /= len }
+        }
+        sendTouchControls(jx, jy, mask)
+    }
+
     override fun onTouchEvent(event: MotionEvent?): Boolean {
+        if (event != null && touchMono && nativeHandle != 0L) {
+            handleMonoTouch(event)
+            return true
+        }
         if (event?.action == MotionEvent.ACTION_DOWN && nativeHandle != 0L) {
             VrNativeBridge.nativeOnTrigger(nativeHandle)
             return true
@@ -407,6 +528,35 @@ class VrActivity : AppCompatActivity(), GLSurfaceView.Renderer {
             val ev: String = webEv
             if (ev.startsWith("hands:")) {
                 handTracker?.setNumHands(ev.substring(6).toIntOrNull() ?: 1)
+            } else if (ev.startsWith("scr:")) {
+                val parts = ev.substring(4).split("|")
+                if (parts.size >= 4) {
+                    VrMenuTextureFactory.uploadLobbyScreen(
+                        nativeHandle, parts[0].toIntOrNull() ?: 0, parts[1].toIntOrNull() ?: -1,
+                        parts[2], parts[3].toIntOrNull() ?: 0
+                    )
+                }
+            } else if (ev.startsWith("cus:")) {
+                val parts = ev.substring(4).split("|")
+                if (parts.size >= 3) {
+                    VrMenuTextureFactory.uploadCustomScreen(
+                        nativeHandle, parts[0].toIntOrNull() ?: 0, parts[1].toIntOrNull() ?: 0, parts[2].toIntOrNull() ?: -1
+                    )
+                }
+            } else if (ev.startsWith("col:")) {
+                val parts = ev.substring(4).split("|")
+                if (parts.size >= 2) {
+                    vrPreferences.furColor = parts[0].toIntOrNull() ?: 0
+                    vrPreferences.chestColor = parts[1].toIntOrNull() ?: 0
+                }
+            } else if (ev.startsWith("snd:")) {
+                playUiSound(if (ev == "snd:k") 0 else 1)
+            } else if (ev.startsWith("touch:")) {
+                touchMono = ev == "touch:1"
+                if (touchMono) VrNativeBridge.nativeSetAppearance(nativeHandle, vrPreferences.furColor, vrPreferences.chestColor)
+                touchVisible = true
+                joyId = -1
+                sendTouchControls(0f, 0f, 0)
             } else {
                 runOnUiThread { webPanel?.handle(ev) }
             }

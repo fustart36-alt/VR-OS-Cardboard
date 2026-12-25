@@ -40,6 +40,12 @@ class CardboardVrEngine {
   void SetHandLandmarks(const float* points, int count) {
     if (home_scene_) home_scene_->SetHandLandmarks(points, count);
   }
+  void SetAppearance(int fur, int chest) {
+    if (home_scene_) home_scene_->SetAppearance(fur, chest);
+  }
+  void SetTouchControls(float jx, float jy, int buttons, bool visible) {
+    if (home_scene_) home_scene_->SetTouchControls(jx, jy, buttons, visible);
+  }
 
   void UploadPanelTexture(
       int32_t slot_id,
