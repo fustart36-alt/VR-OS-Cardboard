@@ -1,3 +1,0 @@
-/workspaces/VR-OS-Cardboard/android-vr-os/app/.cxx/Debug/2c525f4d/armeabi-v7a/CMakeFiles/vros_native.dir
-/workspaces/VR-OS-Cardboard/android-vr-os/app/.cxx/Debug/2c525f4d/armeabi-v7a/CMakeFiles/edit_cache.dir
-/workspaces/VR-OS-Cardboard/android-vr-os/app/.cxx/Debug/2c525f4d/armeabi-v7a/CMakeFiles/rebuild_cache.dir

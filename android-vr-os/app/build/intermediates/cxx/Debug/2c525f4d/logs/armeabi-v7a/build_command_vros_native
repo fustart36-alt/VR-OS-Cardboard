@@ -1,4 +1,0 @@
-/home/codespace/android-sdk/cmake/3.22.1/bin/ninja \
-  -C \
-  /workspaces/VR-OS-Cardboard/android-vr-os/app/.cxx/Debug/2c525f4d/armeabi-v7a \
-  vros_native

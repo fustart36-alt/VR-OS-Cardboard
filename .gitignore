@@ -1,0 +1,8 @@
+android-vr-os/app/build/
+android-vr-os/build/
+android-vr-os/.gradle/
+android-vr-os/app/.cxx/
+*.apk
+*.bak
+local.properties
+google-services.json

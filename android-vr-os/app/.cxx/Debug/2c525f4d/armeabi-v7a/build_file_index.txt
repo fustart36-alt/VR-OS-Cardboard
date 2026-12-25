@@ -1,1 +1,0 @@
-/workspaces/VR-OS-Cardboard/android-vr-os/app/src/main/cpp/CMakeLists.txt
